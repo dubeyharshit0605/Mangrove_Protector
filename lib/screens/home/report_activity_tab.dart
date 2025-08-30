@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:image_picker/image_picker.dart';
@@ -24,7 +25,8 @@ class _ReportActivityTabState extends State<ReportActivityTab> {
   final _descriptionController = TextEditingController();
   File? _imageFile;
   Position? _currentPosition;
-  IllegalActivityType _selectedActivityType = IllegalActivityType.illegalCutting;
+  IllegalActivityType _selectedActivityType =
+      IllegalActivityType.illegalCutting;
   bool _isLoading = false;
   bool _isLocationLoading = false;
   String? _locationError;
@@ -48,6 +50,16 @@ class _ReportActivityTabState extends State<ReportActivityTab> {
     });
 
     try {
+      // First check if location services are enabled
+      bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        setState(() {
+          _locationError =
+              'Location services are disabled. Please enable GPS in your device settings.';
+        });
+        return;
+      }
+
       final status = await Permission.location.status;
       if (status.isGranted) {
         await _getCurrentLocation();
@@ -57,12 +69,19 @@ class _ReportActivityTabState extends State<ReportActivityTab> {
           await _getCurrentLocation();
         } else {
           setState(() {
-            _locationError = 'Location permission is required to report illegal activities';
+            _locationError =
+                'Location permission is required to report illegal activities. Please grant location permission in app settings.';
           });
         }
       } else if (status.isPermanentlyDenied) {
         setState(() {
-          _locationError = 'Location permission is permanently denied. Please enable it in app settings.';
+          _locationError =
+              'Location permission is permanently denied. Please enable it in app settings.';
+        });
+      } else if (status.isRestricted) {
+        setState(() {
+          _locationError =
+              'Location access is restricted. Please check your device settings.';
         });
       }
     } catch (e) {
@@ -83,17 +102,46 @@ class _ReportActivityTabState extends State<ReportActivityTab> {
     });
 
     try {
+      // Check location permission again before getting location
+      LocationPermission permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+        if (permission == LocationPermission.denied) {
+          setState(() {
+            _locationError =
+                'Location permission denied. Cannot get current location.';
+          });
+          return;
+        }
+      }
+
+      if (permission == LocationPermission.deniedForever) {
+        setState(() {
+          _locationError =
+              'Location permissions are permanently denied. Please enable them in app settings.';
+        });
+        return;
+      }
+
       final position = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 15),
         ),
       );
+
       setState(() {
         _currentPosition = position;
       });
+    } on TimeoutException {
+      setState(() {
+        _locationError =
+            'Location request timed out. Please try again or check your GPS signal.';
+      });
     } catch (e) {
       setState(() {
-        _locationError = 'Error getting location: $e';
+        _locationError =
+            'Error getting location: $e\nPlease check your GPS signal and try again.';
       });
     } finally {
       setState(() {
@@ -118,9 +166,9 @@ class _ReportActivityTabState extends State<ReportActivityTab> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error picking image: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Error picking image: $e')));
       }
     }
   }
@@ -143,9 +191,9 @@ class _ReportActivityTabState extends State<ReportActivityTab> {
   Future<void> _submitReport() async {
     if (!_formKey.currentState!.validate() || _currentPosition == null) {
       if (_currentPosition == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Location is required')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Location is required')));
       }
       return;
     }
@@ -156,10 +204,17 @@ class _ReportActivityTabState extends State<ReportActivityTab> {
 
     try {
       final authProvider = Provider.of<AuthProvider>(context, listen: false);
-      final activityProvider = Provider.of<IllegalActivityProvider>(context, listen: false);
-      final rewardProvider = Provider.of<RewardProvider>(context, listen: false);
+      final activityProvider = Provider.of<IllegalActivityProvider>(
+        context,
+        listen: false,
+      );
+      final rewardProvider = Provider.of<RewardProvider>(
+        context,
+        listen: false,
+      );
 
-      if (authProvider.currentUser == null || authProvider.currentCommunity == null) {
+      if (authProvider.currentUser == null ||
+          authProvider.currentCommunity == null) {
         throw Exception('User or community not found');
       }
 
@@ -181,14 +236,17 @@ class _ReportActivityTabState extends State<ReportActivityTab> {
           communityId: authProvider.currentUser!.communityId,
           points: 15, // Points for reporting illegal activity
           type: RewardType.reporting,
-          description: 'Reported ${_getActivityTypeDisplayName(_selectedActivityType).toLowerCase()}',
+          description:
+              'Reported ${_getActivityTypeDisplayName(_selectedActivityType).toLowerCase()}',
         );
 
         // Show success message
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Report submitted successfully! You earned 15 points.'),
+              content: Text(
+                'Report submitted successfully! You earned 15 points.',
+              ),
               backgroundColor: Colors.green,
             ),
           );
@@ -245,18 +303,12 @@ class _ReportActivityTabState extends State<ReportActivityTab> {
                 // Title
                 const Text(
                   'Report Illegal Activity',
-                  style: TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 8),
                 Text(
                   'Help protect mangrove forests by reporting illegal activities',
-                  style: TextStyle(
-                    fontSize: 16,
-                    color: Colors.grey[600],
-                  ),
+                  style: TextStyle(fontSize: 16, color: Colors.grey[600]),
                 ),
                 const SizedBox(height: 24),
 
@@ -273,10 +325,7 @@ class _ReportActivityTabState extends State<ReportActivityTab> {
                       children: [
                         Row(
                           children: [
-                            Icon(
-                              Icons.warning,
-                              color: AppTheme.errorColor,
-                            ),
+                            Icon(Icons.warning, color: AppTheme.errorColor),
                             const SizedBox(width: 8),
                             const Text(
                               'Activity Type',
@@ -294,12 +343,15 @@ class _ReportActivityTabState extends State<ReportActivityTab> {
                             labelText: 'Select Activity Type',
                             border: OutlineInputBorder(),
                           ),
-                          items: IllegalActivityType.values.map((type) {
-                            return DropdownMenuItem<IllegalActivityType>(
-                              value: type,
-                              child: Text(_getActivityTypeDisplayName(type)),
-                            );
-                          }).toList(),
+                          items:
+                              IllegalActivityType.values.map((type) {
+                                return DropdownMenuItem<IllegalActivityType>(
+                                  value: type,
+                                  child: Text(
+                                    _getActivityTypeDisplayName(type),
+                                  ),
+                                );
+                              }).toList(),
                           onChanged: (value) {
                             setState(() {
                               _selectedActivityType = value!;
@@ -344,7 +396,8 @@ class _ReportActivityTabState extends State<ReportActivityTab> {
                           controller: _descriptionController,
                           decoration: const InputDecoration(
                             labelText: 'Describe what you observed',
-                            hintText: 'Provide details about the illegal activity...',
+                            hintText:
+                                'Provide details about the illegal activity...',
                             border: OutlineInputBorder(),
                           ),
                           maxLines: 4,
@@ -393,17 +446,13 @@ class _ReportActivityTabState extends State<ReportActivityTab> {
                         ),
                         const SizedBox(height: 16),
                         if (_isLocationLoading)
-                          const Center(
-                            child: CircularProgressIndicator(),
-                          )
+                          const Center(child: CircularProgressIndicator())
                         else if (_locationError != null)
                           Column(
                             children: [
                               Text(
                                 _locationError!,
-                                style: const TextStyle(
-                                  color: Colors.red,
-                                ),
+                                style: const TextStyle(color: Colors.red),
                               ),
                               const SizedBox(height: 8),
                               ElevatedButton.icon(
@@ -450,12 +499,15 @@ class _ReportActivityTabState extends State<ReportActivityTab> {
                               ElevatedButton.icon(
                                 onPressed: () async {
                                   // Navigate to map to select location
-                                  final result = await Navigator.of(context).push(
+                                  final result = await Navigator.of(
+                                    context,
+                                  ).push(
                                     MaterialPageRoute(
-                                      builder: (_) => const LocationPickerScreen(),
+                                      builder:
+                                          (_) => const LocationPickerScreen(),
                                     ),
                                   );
-                                  
+
                                   if (result != null) {
                                     setState(() {
                                       _currentPosition = Position(
@@ -577,14 +629,17 @@ class _ReportActivityTabState extends State<ReportActivityTab> {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppTheme.errorColor,
                     ),
-                    child: _isLoading
-                        ? const CircularProgressIndicator(
-                            valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                          )
-                        : const Text(
-                            'Submit Report',
-                            style: TextStyle(fontSize: 16),
-                          ),
+                    child:
+                        _isLoading
+                            ? const CircularProgressIndicator(
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                Colors.white,
+                              ),
+                            )
+                            : const Text(
+                              'Submit Report',
+                              style: TextStyle(fontSize: 16),
+                            ),
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -602,10 +657,7 @@ class _ReportActivityTabState extends State<ReportActivityTab> {
                     children: [
                       Row(
                         children: [
-                          Icon(
-                            Icons.info_outline,
-                            color: Colors.orange[800],
-                          ),
+                          Icon(Icons.info_outline, color: Colors.orange[800]),
                           const SizedBox(width: 8),
                           Text(
                             'Important Information',
@@ -638,4 +690,4 @@ class _ReportActivityTabState extends State<ReportActivityTab> {
       ),
     );
   }
-} 
+}

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'dart:async';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
@@ -29,20 +30,65 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
     });
 
     try {
+      // Check if location services are enabled
+      bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        // If location is not available, use a default location
+        setState(() {
+          _currentLocation = const LatLng(0, 0);
+          _selectedLocation = _currentLocation;
+          _isLoading = false;
+        });
+        return;
+      }
+
+      // Check location permission
+      LocationPermission permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+        if (permission == LocationPermission.denied) {
+          // If permission denied, use a default location
+          setState(() {
+            _currentLocation = const LatLng(0, 0);
+            _selectedLocation = _currentLocation;
+            _isLoading = false;
+          });
+          return;
+        }
+      }
+
+      if (permission == LocationPermission.deniedForever) {
+        // If permission permanently denied, use a default location
+        setState(() {
+          _currentLocation = const LatLng(0, 0);
+          _selectedLocation = _currentLocation;
+          _isLoading = false;
+        });
+        return;
+      }
+
       final position = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 15),
         ),
       );
-      
+
       setState(() {
         _currentLocation = LatLng(position.latitude, position.longitude);
         _selectedLocation = _currentLocation;
         _isLoading = false;
       });
-      
+
       // Center map on current location
       _mapController.move(_currentLocation!, 15.0);
+    } on TimeoutException {
+      // If location request times out, use a default location
+      setState(() {
+        _currentLocation = const LatLng(0, 0);
+        _selectedLocation = _currentLocation;
+        _isLoading = false;
+      });
     } catch (e) {
       // If location is not available, use a default location
       setState(() {
@@ -56,11 +102,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
-      return const Scaffold(
-        body: Center(
-          child: CircularProgressIndicator(),
-        ),
-      );
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
 
     return Scaffold(
@@ -108,10 +150,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
                         decoration: BoxDecoration(
                           color: Colors.blue,
                           shape: BoxShape.circle,
-                          border: Border.all(
-                            color: Colors.white,
-                            width: 2,
-                          ),
+                          border: Border.all(color: Colors.white, width: 2),
                         ),
                         child: const Icon(
                           Icons.my_location,
@@ -134,10 +173,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
                         decoration: BoxDecoration(
                           color: AppTheme.primaryColor,
                           shape: BoxShape.circle,
-                          border: Border.all(
-                            color: Colors.white,
-                            width: 3,
-                          ),
+                          border: Border.all(color: Colors.white, width: 3),
                           boxShadow: [
                             BoxShadow(
                               color: Colors.black.withOpacity(0.3),
@@ -200,17 +236,11 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
                     const SizedBox(height: 8),
                     Text(
                       'Latitude: ${_selectedLocation!.latitude.toStringAsFixed(6)}',
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: Colors.grey[600],
-                      ),
+                      style: TextStyle(fontSize: 14, color: Colors.grey[600]),
                     ),
                     Text(
                       'Longitude: ${_selectedLocation!.longitude.toStringAsFixed(6)}',
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: Colors.grey[600],
-                      ),
+                      style: TextStyle(fontSize: 14, color: Colors.grey[600]),
                     ),
                     const SizedBox(height: 16),
                   ],
@@ -231,11 +261,14 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
                       const SizedBox(width: 16),
                       Expanded(
                         child: ElevatedButton(
-                          onPressed: _selectedLocation != null
-                              ? () {
-                                  Navigator.of(context).pop(_selectedLocation);
-                                }
-                              : null,
+                          onPressed:
+                              _selectedLocation != null
+                                  ? () {
+                                    Navigator.of(
+                                      context,
+                                    ).pop(_selectedLocation);
+                                  }
+                                  : null,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppTheme.primaryColor,
                             foregroundColor: Colors.white,
@@ -254,4 +287,4 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
       ),
     );
   }
-} 
+}

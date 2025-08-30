@@ -45,5 +45,14 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	
+	<!-- Location usage descriptions -->
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>This app needs access to location to report illegal activities and plant trees in the correct location.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>This app needs access to location to report illegal activities and plant trees in the correct location.</string>
+	<key>NSLocationAlwaysUsageDescription</key>
+	<string>This app needs access to location to report illegal activities and plant trees in the correct location.</string>
+	
 </dict>
 </plist>

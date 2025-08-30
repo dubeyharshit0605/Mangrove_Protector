@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:image_picker/image_picker.dart';
@@ -39,6 +40,16 @@ class _PlantTabState extends State<PlantTab> {
     });
 
     try {
+      // First check if location services are enabled
+      bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        setState(() {
+          _locationError =
+              'Location services are disabled. Please enable GPS in your device settings.';
+        });
+        return;
+      }
+
       final status = await Permission.location.status;
       if (status.isGranted) {
         await _getCurrentLocation();
@@ -48,12 +59,19 @@ class _PlantTabState extends State<PlantTab> {
           await _getCurrentLocation();
         } else {
           setState(() {
-            _locationError = 'Location permission is required to plant trees';
+            _locationError =
+                'Location permission is required to plant trees. Please grant location permission in app settings.';
           });
         }
       } else if (status.isPermanentlyDenied) {
         setState(() {
-          _locationError = 'Location permission is permanently denied. Please enable it in app settings.';
+          _locationError =
+              'Location permission is permanently denied. Please enable it in app settings.';
+        });
+      } else if (status.isRestricted) {
+        setState(() {
+          _locationError =
+              'Location access is restricted. Please check your device settings.';
         });
       }
     } catch (e) {
@@ -74,17 +92,46 @@ class _PlantTabState extends State<PlantTab> {
     });
 
     try {
+      // Check location permission again before getting location
+      LocationPermission permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+        if (permission == LocationPermission.denied) {
+          setState(() {
+            _locationError =
+                'Location permission denied. Cannot get current location.';
+          });
+          return;
+        }
+      }
+
+      if (permission == LocationPermission.deniedForever) {
+        setState(() {
+          _locationError =
+              'Location permissions are permanently denied. Please enable them in app settings.';
+        });
+        return;
+      }
+
       final position = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 15),
         ),
       );
+
       setState(() {
         _currentPosition = position;
       });
+    } on TimeoutException {
+      setState(() {
+        _locationError =
+            'Location request timed out. Please try again or check your GPS signal.';
+      });
     } catch (e) {
       setState(() {
-        _locationError = 'Error getting location: $e';
+        _locationError =
+            'Error getting location: $e\nPlease check your GPS signal and try again.';
       });
     } finally {
       setState(() {
@@ -108,18 +155,18 @@ class _PlantTabState extends State<PlantTab> {
         });
       }
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error picking image: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Error picking image: $e')));
     }
   }
 
   Future<void> _submitPlanting() async {
     if (!_formKey.currentState!.validate() || _currentPosition == null) {
       if (_currentPosition == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Location is required')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Location is required')));
       }
       return;
     }
@@ -131,9 +178,13 @@ class _PlantTabState extends State<PlantTab> {
     try {
       final authProvider = Provider.of<AuthProvider>(context, listen: false);
       final treeProvider = Provider.of<TreeProvider>(context, listen: false);
-      final rewardProvider = Provider.of<RewardProvider>(context, listen: false);
+      final rewardProvider = Provider.of<RewardProvider>(
+        context,
+        listen: false,
+      );
 
-      if (authProvider.currentUser == null || authProvider.currentCommunity == null) {
+      if (authProvider.currentUser == null ||
+          authProvider.currentCommunity == null) {
         throw Exception('User or community not found');
       }
 
@@ -202,9 +253,9 @@ class _PlantTabState extends State<PlantTab> {
   }
 
   void _navigateToVerification() {
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const TreeVerificationScreen()),
-    );
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const TreeVerificationScreen()));
   }
 
   @override
@@ -221,18 +272,12 @@ class _PlantTabState extends State<PlantTab> {
                 // Title
                 const Text(
                   'Plant a Mangrove Tree',
-                  style: TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 8),
                 Text(
                   'Document your tree planting to earn points',
-                  style: TextStyle(
-                    fontSize: 16,
-                    color: Colors.grey[600],
-                  ),
+                  style: TextStyle(fontSize: 16, color: Colors.grey[600]),
                 ),
                 const SizedBox(height: 24),
 
@@ -265,17 +310,13 @@ class _PlantTabState extends State<PlantTab> {
                         ),
                         const SizedBox(height: 16),
                         if (_isLocationLoading)
-                          const Center(
-                            child: CircularProgressIndicator(),
-                          )
+                          const Center(child: CircularProgressIndicator())
                         else if (_locationError != null)
                           Column(
                             children: [
                               Text(
                                 _locationError!,
-                                style: const TextStyle(
-                                  color: Colors.red,
-                                ),
+                                style: const TextStyle(color: Colors.red),
                               ),
                               const SizedBox(height: 8),
                               ElevatedButton.icon(
@@ -400,14 +441,17 @@ class _PlantTabState extends State<PlantTab> {
                   height: 50,
                   child: ElevatedButton(
                     onPressed: _isLoading ? null : _submitPlanting,
-                    child: _isLoading
-                        ? const CircularProgressIndicator(
-                            valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                          )
-                        : const Text(
-                            'Submit Planting',
-                            style: TextStyle(fontSize: 16),
-                          ),
+                    child:
+                        _isLoading
+                            ? const CircularProgressIndicator(
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                Colors.white,
+                              ),
+                            )
+                            : const Text(
+                              'Submit Planting',
+                              style: TextStyle(fontSize: 16),
+                            ),
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -417,18 +461,12 @@ class _PlantTabState extends State<PlantTab> {
                 const SizedBox(height: 16),
                 const Text(
                   'Verify a Tree',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 8),
                 Text(
                   'Scan a QR code or enter a verification code to verify a tree planting',
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: Colors.grey[600],
-                  ),
+                  style: TextStyle(fontSize: 14, color: Colors.grey[600]),
                 ),
                 const SizedBox(height: 16),
                 SizedBox(
@@ -451,4 +489,3 @@ class _PlantTabState extends State<PlantTab> {
     );
   }
 }
-
